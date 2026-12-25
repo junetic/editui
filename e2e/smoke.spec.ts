@@ -162,7 +162,8 @@ test('collects a batch and copies a prompt', async () => {
   const fixtureServer = await serveFixture();
   const context = await chromium.launchPersistentContext('', {
     headless: false,
-    args: [`--disable-extensions-except=${extensionPath}`, `--load-extension=${extensionPath}`],
+    // A 1x display rounds the 2.5px selected outline down to 2px.
+    args: ['--force-device-scale-factor=2', `--disable-extensions-except=${extensionPath}`, `--load-extension=${extensionPath}`],
   });
 
   try {

@@ -33,7 +33,7 @@ Then read `git diff` once for leftovers, unrelated edits, and README or CONTRIBU
 
 - Never skip, loosen, or delete a test to get a pass. Change a test only when the requested behavior changed.
 - Before calling a failure pre-existing, reproduce it on the unmodified code in a separate `git worktree`.
-- Known: `collects a batch and copies a prompt` expects a `2.5px` border and gets `2px` on a 1x display. It is only this issue if that is the sole failed assertion. The test stops there, so rerun it on a 2x display (Chromium flag `--force-device-scale-factor=2`) to cover the rest.
+- Chromium rounds fractional borders to device pixels. A test that asserts one must launch with `--force-device-scale-factor=2`.
 - E2E tests that press the shortcut twice must wait more than 300 ms between presses. `lib/toggle.ts` drops faster repeats.
 
 ## 4. Report
