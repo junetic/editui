@@ -31,6 +31,12 @@ Point → Prompt → Collect → Send
 3. **Collect.** Keep reviewing. Every note stays in the batch.
 4. **Send.** Copy the batch and paste it into Claude Code, Cursor, Codex, or anywhere else that takes text.
 
+### One quick edit
+
+Hover an element and press Command-Shift-E (Ctrl-Shift-E). The note box opens on that element. Type the change and press Enter: the prompt is copied and Edit Mode closes.
+
+Enter always copies the open note. To collect it in the batch instead, click **Add**.
+
 ## Privacy
 
 The extension is local-first. Notes stay in `chrome.storage.local` until you copy a prompt and paste it yourself. The content script is on every page so the toolbar button can start a review, and it does not read the page until Edit Mode is on. The extension has no account and no backend. Details are in [`store/privacy-policy.md`](store/privacy-policy.md).
@@ -44,7 +50,7 @@ pnpm install
 pnpm dev
 ```
 
-Load `output/chrome-mv3` at `chrome://extensions` as an unpacked extension. The toolbar icon, or Command-Shift-E (Ctrl-Shift-E), toggles Edit Mode.
+Load `output/chrome-mv3` at `chrome://extensions` as an unpacked extension. The toolbar icon, or Command-Shift-E (Ctrl-Shift-E), toggles Edit Mode. The shortcut also opens the note box on the element under the cursor.
 
 ```bash
 pnpm build

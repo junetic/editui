@@ -71,7 +71,7 @@ test('removes an edit from the tray', async () => {
     await page.locator('#hero-heading').click();
     const prompt = page.locator('[data-editui="prompt-input"]');
     await prompt.fill('Make this heading slightly smaller');
-    await prompt.press('Enter');
+    await page.locator('[data-editui="prompt-add"]').click();
     await page.locator('[data-editui="more"]').click();
     await page.locator('[data-editui="delete"]').click();
     await expect(page.locator('[data-editui="delete"]')).toHaveCount(0);
@@ -79,7 +79,7 @@ test('removes an edit from the tray', async () => {
 
     await page.locator('#hero-heading').click();
     await page.locator('[data-editui="prompt-input"]').fill('Remove this copied note');
-    await page.locator('[data-editui="prompt-input"]').press('Enter');
+    await page.locator('[data-editui="prompt-add"]').click();
     await page.locator('[data-editui="copy-all"]').click();
     await page.locator('[data-editui="copied-note"]').click();
     await page.locator('[data-editui="more"]').click();
@@ -107,7 +107,7 @@ test('clears all notes on the current page', async () => {
     const addNote = async (text: string) => {
       await page.locator('#hero-heading').click();
       await page.locator('[data-editui="prompt-input"]').fill(text);
-      await page.locator('[data-editui="prompt-input"]').press('Enter');
+      await page.locator('[data-editui="prompt-add"]').click();
     };
     const startEditing = async () => {
       await expect(async () => {
@@ -193,7 +193,7 @@ test('collects a batch and copies a prompt', async () => {
     await expect(page.getByText('Edit this')).toBeVisible();
     await page.locator('#hero-heading').click();
     await prompt.fill('Make this heading slightly smaller');
-    await prompt.press('Enter');
+    await page.locator('[data-editui="prompt-add"]').click();
     await expect(page.locator('[data-editui="tray"] h2')).toHaveText('EditUI — 1 edit');
     await expect(page.locator('[data-editui="review"]')).toHaveCount(0);
     await expect(page).toHaveURL(fixtureServer.url);
@@ -215,7 +215,7 @@ test('collects a batch and copies a prompt', async () => {
     const multi = page.locator('[data-editui="prompt-input"]');
     await expect(page.getByText('2 elements selected')).toBeVisible();
     await multi.fill('Make these equal height');
-    await multi.press('Enter');
+    await page.locator('[data-editui="prompt-add"]').click();
 
     await page.locator('[data-editui="marker"]').first().click({ force: true });
     await expect(page.locator('[data-editui="note-input"]')).toHaveValue('Make this heading slightly smaller');

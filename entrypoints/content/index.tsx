@@ -57,13 +57,13 @@ export default defineContentScript({
     ui.mount();
 
     const onMessage = (message: unknown) => {
-      if (isToggleMessage(message)) emitToggle();
+      if (isToggleMessage(message)) emitToggle(message.pick === true);
     };
     const onKeyDown = (event: KeyboardEvent) => {
       if (!isEditShortcut(event)) return;
       event.preventDefault();
       event.stopPropagation();
-      emitToggle();
+      emitToggle(true);
     };
     browser.runtime.onMessage.addListener(onMessage);
     window.addEventListener('keydown', onKeyDown, true);

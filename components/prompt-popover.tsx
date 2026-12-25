@@ -31,6 +31,7 @@ export function PromptPopover({
   }, []);
 
   function copyDraft() {
+    if (!value.trim()) return;
     void onCopy().then(
       () => {
         setCopyLabel('Copied');
@@ -67,9 +68,9 @@ export function PromptPopover({
             event.preventDefault();
             onCancel();
           }
-          if (event.key === 'Enter' && !event.shiftKey) {
+          if (event.key === 'Enter' && !event.shiftKey && !event.nativeEvent.isComposing) {
             event.preventDefault();
-            onSubmit();
+            copyDraft();
           }
         }}
       />
@@ -77,16 +78,22 @@ export function PromptPopover({
         <button
           type="button"
           className="outline-btn popover-icon-btn"
+          data-editui="prompt-add"
+          onClick={onSubmit}
+          disabled={!value.trim()}
+        >
+          {submitLabel === 'Add' ? <PlusIcon /> : null}
+          {submitLabel}
+        </button>
+        <button
+          type="button"
+          className="primary popover-icon-btn"
           data-editui="prompt-copy"
           onClick={copyDraft}
           disabled={!value.trim()}
         >
           <CopyIcon />
           {copyLabel}
-        </button>
-        <button type="button" className="primary popover-icon-btn" onClick={onSubmit} disabled={!value.trim()}>
-          {submitLabel === 'Add' ? <PlusIcon /> : null}
-          {submitLabel}
         </button>
       </div>
     </div>

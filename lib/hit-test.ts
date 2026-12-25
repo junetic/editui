@@ -42,6 +42,13 @@ export function elementAtPoint(x: number, y: number, doc: Document = document): 
   return null;
 }
 
+/** The element under the cursor right now, without having to track pointer movement. */
+export function hoveredElement(doc: Document = document): Element | null {
+  let current: Element | null = [...doc.querySelectorAll(':hover')].at(-1) ?? null;
+  while (current && !isSelectable(current)) current = current.parentElement;
+  return current ? preferredTarget(current) : null;
+}
+
 export function preferredTarget(element: Element): Element {
   let current = element;
   while (isAnonymousInline(current) && current.parentElement && isSelectable(current.parentElement)) {

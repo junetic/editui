@@ -3,7 +3,7 @@ import { HoverBox, Outline } from '../../components/hover-box';
 import { Markers } from '../../components/markers';
 import { PromptPopover } from '../../components/prompt-popover';
 import { ReviewTray } from '../../components/review-tray';
-import { ExitButton, StatusPill } from '../../components/status-hud';
+import { CopiedToast, ExitButton, StatusPill } from '../../components/status-hud';
 import { setEditCursor } from '../../lib/edit-cursor';
 import { useEditSession } from './use-edit-session';
 
@@ -15,7 +15,7 @@ export function App() {
     return () => setEditCursor(false);
   }, [session.editing]);
 
-  if (!session.editing) return null;
+  if (!session.editing) return session.justCopied ? <CopiedToast /> : null;
 
   return (
     <>
