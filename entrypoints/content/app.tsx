@@ -21,7 +21,7 @@ export function App() {
     <>
       <div data-editui="editing" hidden />
       {session.reselecting ? <StatusPill /> : null}
-      {session.hover ? <HoverBox bounds={session.hover.bounds} label={session.hover.label} /> : null}
+      {session.hover ? <HoverBox bounds={session.hover.bounds} label={session.hover.label} dashed={session.prompt !== null} /> : null}
       {session.selection.map((bounds, index) => (
         <Outline key={`${bounds.x}-${bounds.y}-${index}`} bounds={bounds} />
       ))}

@@ -189,8 +189,14 @@ test('collects a batch and copies a prompt', async () => {
     await prompt.fill('temporary');
     const card = await page.locator('[data-testid="card-two"]').boundingBox();
     if (!card) throw new Error('card is not visible');
+    await page.mouse.move(card.x + card.width - 8, card.y + 12);
+    await expect(page.locator('.tag')).toHaveText('article.feature-card');
+    await expect(page.locator('.outline.dashed')).toHaveCount(1);
     await page.mouse.click(card.x + card.width - 8, card.y + 12);
-    await expect(prompt).toHaveValue('');
+    await expect(page.locator('.tag')).toHaveCount(0);
+    await expect(prompt).toBeFocused();
+    await page.keyboard.type(' note');
+    await expect(prompt).toHaveValue('temporary note');
     await expect(page.getByText('Edit this')).toBeVisible();
     await page.locator('#hero-heading').click();
     await prompt.fill('Make this heading slightly smaller');

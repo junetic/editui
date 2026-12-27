@@ -142,12 +142,13 @@ export function useEditSession(): EditSession {
   };
 
   actions.current.pointerMove = (event) => {
-    if (!editingRef.current || promptOpenRef.current || isEditUiEvent(event)) {
+    if (!editingRef.current || isEditUiEvent(event)) {
       setHover(null);
       return;
     }
     const target = elementAtPoint(event.clientX, event.clientY);
-    if (!target) {
+    const open = promptOpenRef.current ? selectionRef.current : [];
+    if (!target || (open.length === 1 && open[0] === target)) {
       setHover(null);
       return;
     }
@@ -168,11 +169,13 @@ export function useEditSession(): EditSession {
       if (open.length === 1 && open[0] === target) return;
       selectionRef.current = [target];
       setSelection([target]);
-      setActiveEditId(null);
-      setDraft('');
-      setReselectEditId(null);
-      setPromptOpen(true);
-      setPromptEpoch((epoch) => epoch + 1);
+      // A new note keeps its text and focus. A saved note's text belongs to its own element.
+      if (activeRef.current) {
+        setActiveEditId(null);
+        setDraft('');
+        setReselectEditId(null);
+        setPromptEpoch((epoch) => epoch + 1);
+      }
       setHover(null);
       return;
     }
@@ -541,7 +544,7 @@ export function useEditSession(): EditSession {
 
   return {
     editing,
-    hover: editing && !promptOpen ? hover : null,
+    hover: editing ? hover : null,
     selection: selectionBounds,
     selectedBounds,
     markers: editing ? markers : [],
