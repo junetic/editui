@@ -34,6 +34,27 @@ async function extensionStorage(context: BrowserContext): Promise<string> {
     return JSON.stringify(items);
   });
 }
+
+/** How many edits are open and how many batches are copied, as saved for the fixture page. */
+async function savedCounts(context: BrowserContext, url: string): Promise<{ edits: number; sent: number }> {
+  const items = JSON.parse(await extensionStorage(context)) as Record<string, unknown[] | undefined>;
+  return { edits: items[`edits:${url}`]?.length ?? 0, sent: items[`sent:${url}`]?.length ?? 0 };
+}
+
+/** Records which keys each storage write changes. Returns a reader for the writes so far. */
+async function watchWrites(context: BrowserContext): Promise<() => Promise<string[][]>> {
+  const worker = context.serviceWorkers()[0] ?? (await context.waitForEvent('serviceworker', { timeout: 10_000 }));
+  await worker.evaluate(() => {
+    const extension = globalThis as unknown as {
+      writes: string[][];
+      chrome: { storage: { local: { onChanged: { addListener: (listener: (changes: object) => void) => void } } } };
+    };
+    extension.writes = [];
+    extension.chrome.storage.local.onChanged.addListener((changes) => extension.writes.push(Object.keys(changes).sort()));
+  });
+  return () => worker.evaluate(() => (globalThis as unknown as { writes: string[][] }).writes);
+}
+
 async function toggleEditing(context: BrowserContext): Promise<void> {
   const worker = context.serviceWorkers()[0] ?? (await context.waitForEvent('serviceworker', { timeout: 10_000 }));
   await worker.evaluate(async () => {
@@ -192,6 +213,7 @@ test('collects a batch and copies a prompt', async () => {
     await page.mouse.move(card.x + card.width - 8, card.y + 12);
     await expect(page.locator('.tag')).toHaveText('article.feature-card');
     await expect(page.locator('.outline.dashed')).toHaveCount(1);
+    await expect(page.locator('.outline.dashed')).toHaveCSS('border-top-color', 'rgb(209, 213, 219)');
     await page.mouse.click(card.x + card.width - 8, card.y + 12);
     await expect(page.locator('.tag')).toHaveCount(0);
     await expect(prompt).toBeFocused();
@@ -250,10 +272,14 @@ test('collects a batch and copies a prompt', async () => {
     await expect(page.getByText('Make this heading slightly smaller')).toBeVisible();
     await page.locator('[data-editui="undo"]').click();
     await expect(page.locator('[data-editui="tray"] h2')).toHaveText('EditUI — 2 edits');
+    await expect.poll(() => savedCounts(context, fixtureServer.url)).toEqual({ edits: 2, sent: 0 });
 
+    const writes = await watchWrites(context);
     await page.locator('[data-editui="copy-all"]').click();
     await expect(page.locator('[data-editui="tray"] h2')).toHaveText('EditUI — 2 edits');
-    await expect.poll(() => extensionStorage(context)).toContain('Make this heading slightly smaller');
+    await expect.poll(() => savedCounts(context, fixtureServer.url)).toEqual({ edits: 0, sent: 1 });
+    // Two writes would let a reload land between them and lose the notes.
+    expect(await writes()).toEqual([[`edits:${fixtureServer.url}`, `sent:${fixtureServer.url}`]]);
 
     await page.reload();
     await expect(async () => {

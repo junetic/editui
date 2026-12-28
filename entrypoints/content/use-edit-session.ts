@@ -7,7 +7,7 @@ import { elementAtPoint, elementLabel, hoveredElement, isEditUiEvent } from '../
 import { rememberBatch, reopenEdit, withoutNote } from '../../lib/history';
 import { pageStorageKey, sentStorageKey } from '../../lib/page';
 import { formatPrompt } from '../../lib/prompt';
-import { loadEdits, loadSent, saveEdits, saveSent } from '../../lib/storage';
+import { loadEdits, loadSent, savePage } from '../../lib/storage';
 import { onToggle } from '../../lib/toggle';
 import type { Bounds, Edit, PageContext, SentBatch, ViewportContext } from '../../lib/types';
 
@@ -103,6 +103,7 @@ export function useEditSession(): EditSession {
 
   const live = useRef(new Map<string, Element[]>());
   const saveKey = useRef<string | null>(null);
+  const lastSaved = useRef({ edits, history });
   const historyKey = useRef<string | null>(null);
   const queue = useRef(Promise.resolve());
   const undoTimer = useRef(0);
@@ -337,21 +338,16 @@ export function useEditSession(): EditSession {
   }, [pageKey]);
 
   useEffect(() => {
-    const key = saveKey.current;
-    if (!key) return;
-    const snapshot = edits;
+    const items: Parameters<typeof savePage>[0] = {};
+    if (saveKey.current && lastSaved.current.edits !== edits) items[saveKey.current] = edits;
+    if (historyKey.current && lastSaved.current.history !== history) items[historyKey.current] = history;
+    lastSaved.current = { edits, history };
+    if (!Object.keys(items).length) return;
     queue.current = queue.current
-      .then(() => saveEdits(key, snapshot))
+      .then(() => savePage(items))
       .then(() => setSaveError(false))
       .catch(() => setSaveError(true));
-  }, [edits]);
-
-  useEffect(() => {
-    const key = historyKey.current;
-    if (!key) return;
-    const snapshot = history;
-    queue.current = queue.current.then(() => saveSent(key, snapshot)).catch(() => setSaveError(true));
-  }, [history]);
+  }, [edits, history]);
 
   useEffect(() => {
     void browser.runtime.sendMessage({ type: 'edit-state', editing, count: edits.length }).catch(() => undefined);

@@ -13,10 +13,6 @@ export async function loadEdits(key: string): Promise<Edit[]> {
   return value.filter(isEdit);
 }
 
-export async function saveEdits(key: string, edits: Edit[]): Promise<void> {
-  await browser.storage.local.set({ [key]: edits });
-}
-
 function isSentBatch(value: unknown): value is SentBatch {
   if (typeof value !== 'object' || value === null) return false;
   const batch = value as Partial<SentBatch>;
@@ -30,6 +26,7 @@ export async function loadSent(key: string): Promise<SentBatch[]> {
   return value.filter(isSentBatch);
 }
 
-export async function saveSent(key: string, batches: SentBatch[]): Promise<void> {
-  await browser.storage.local.set({ [key]: batches });
+/** Saves in one write, so a reload cannot land between clearing the edits and filing them as sent. */
+export async function savePage(items: Record<string, Edit[] | SentBatch[]>): Promise<void> {
+  await browser.storage.local.set(items);
 }

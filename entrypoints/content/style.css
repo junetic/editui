@@ -36,6 +36,7 @@
 }
 
 .outline.dashed {
+  border-color: #d1d5db;
   border-style: dashed;
 }
 
