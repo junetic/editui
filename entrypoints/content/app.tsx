@@ -3,7 +3,7 @@ import { HoverBox, Outline } from '../../components/hover-box';
 import { Markers } from '../../components/markers';
 import { PromptPopover } from '../../components/prompt-popover';
 import { ReviewTray } from '../../components/review-tray';
-import { ExitButton, StatusPill } from '../../components/status-hud';
+import { CopiedToast, ExitButton, StatusPill } from '../../components/status-hud';
 import { setEditCursor } from '../../lib/edit-cursor';
 import { useEditSession } from './use-edit-session';
 
@@ -15,13 +15,13 @@ export function App() {
     return () => setEditCursor(false);
   }, [session.editing]);
 
-  if (!session.editing) return null;
+  if (!session.editing) return session.justCopied ? <CopiedToast /> : null;
 
   return (
     <>
       <div data-editui="editing" hidden />
       {session.reselecting ? <StatusPill /> : null}
-      {session.hover ? <HoverBox bounds={session.hover.bounds} label={session.hover.label} /> : null}
+      {session.hover ? <HoverBox bounds={session.hover.bounds} label={session.hover.label} dashed={session.prompt !== null} /> : null}
       {session.selection.map((bounds, index) => (
         <Outline key={`${bounds.x}-${bounds.y}-${index}`} bounds={bounds} />
       ))}

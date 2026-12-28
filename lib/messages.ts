@@ -1,5 +1,7 @@
 export interface ToggleMessage {
   type: 'toggle-edit-mode';
+  /** Set by the keyboard shortcut: open the prompt on the element under the cursor. */
+  pick?: boolean;
 }
 
 export interface EditStateMessage {

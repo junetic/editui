@@ -35,6 +35,11 @@
   border-width: 2.5px;
 }
 
+.outline.dashed {
+  border-color: #d1d5db;
+  border-style: dashed;
+}
+
 .tag,
 .status,
 .marker,

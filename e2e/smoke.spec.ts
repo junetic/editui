@@ -34,6 +34,27 @@ async function extensionStorage(context: BrowserContext): Promise<string> {
     return JSON.stringify(items);
   });
 }
+
+/** How many edits are open and how many batches are copied, as saved for the fixture page. */
+async function savedCounts(context: BrowserContext, url: string): Promise<{ edits: number; sent: number }> {
+  const items = JSON.parse(await extensionStorage(context)) as Record<string, unknown[] | undefined>;
+  return { edits: items[`edits:${url}`]?.length ?? 0, sent: items[`sent:${url}`]?.length ?? 0 };
+}
+
+/** Records which keys each storage write changes. Returns a reader for the writes so far. */
+async function watchWrites(context: BrowserContext): Promise<() => Promise<string[][]>> {
+  const worker = context.serviceWorkers()[0] ?? (await context.waitForEvent('serviceworker', { timeout: 10_000 }));
+  await worker.evaluate(() => {
+    const extension = globalThis as unknown as {
+      writes: string[][];
+      chrome: { storage: { local: { onChanged: { addListener: (listener: (changes: object) => void) => void } } } };
+    };
+    extension.writes = [];
+    extension.chrome.storage.local.onChanged.addListener((changes) => extension.writes.push(Object.keys(changes).sort()));
+  });
+  return () => worker.evaluate(() => (globalThis as unknown as { writes: string[][] }).writes);
+}
+
 async function toggleEditing(context: BrowserContext): Promise<void> {
   const worker = context.serviceWorkers()[0] ?? (await context.waitForEvent('serviceworker', { timeout: 10_000 }));
   await worker.evaluate(async () => {
@@ -71,7 +92,7 @@ test('removes an edit from the tray', async () => {
     await page.locator('#hero-heading').click();
     const prompt = page.locator('[data-editui="prompt-input"]');
     await prompt.fill('Make this heading slightly smaller');
-    await prompt.press('Enter');
+    await page.locator('[data-editui="prompt-add"]').click();
     await page.locator('[data-editui="more"]').click();
     await page.locator('[data-editui="delete"]').click();
     await expect(page.locator('[data-editui="delete"]')).toHaveCount(0);
@@ -79,7 +100,7 @@ test('removes an edit from the tray', async () => {
 
     await page.locator('#hero-heading').click();
     await page.locator('[data-editui="prompt-input"]').fill('Remove this copied note');
-    await page.locator('[data-editui="prompt-input"]').press('Enter');
+    await page.locator('[data-editui="prompt-add"]').click();
     await page.locator('[data-editui="copy-all"]').click();
     await page.locator('[data-editui="copied-note"]').click();
     await page.locator('[data-editui="more"]').click();
@@ -107,7 +128,7 @@ test('clears all notes on the current page', async () => {
     const addNote = async (text: string) => {
       await page.locator('#hero-heading').click();
       await page.locator('[data-editui="prompt-input"]').fill(text);
-      await page.locator('[data-editui="prompt-input"]').press('Enter');
+      await page.locator('[data-editui="prompt-add"]').click();
     };
     const startEditing = async () => {
       await expect(async () => {
@@ -162,7 +183,8 @@ test('collects a batch and copies a prompt', async () => {
   const fixtureServer = await serveFixture();
   const context = await chromium.launchPersistentContext('', {
     headless: false,
-    args: [`--disable-extensions-except=${extensionPath}`, `--load-extension=${extensionPath}`],
+    // A 1x display rounds the 2.5px selected outline down to 2px.
+    args: ['--force-device-scale-factor=2', `--disable-extensions-except=${extensionPath}`, `--load-extension=${extensionPath}`],
   });
 
   try {
@@ -188,12 +210,19 @@ test('collects a batch and copies a prompt', async () => {
     await prompt.fill('temporary');
     const card = await page.locator('[data-testid="card-two"]').boundingBox();
     if (!card) throw new Error('card is not visible');
+    await page.mouse.move(card.x + card.width - 8, card.y + 12);
+    await expect(page.locator('.tag')).toHaveText('article.feature-card');
+    await expect(page.locator('.outline.dashed')).toHaveCount(1);
+    await expect(page.locator('.outline.dashed')).toHaveCSS('border-top-color', 'rgb(209, 213, 219)');
     await page.mouse.click(card.x + card.width - 8, card.y + 12);
-    await expect(prompt).toHaveValue('');
+    await expect(page.locator('.tag')).toHaveCount(0);
+    await expect(prompt).toBeFocused();
+    await page.keyboard.type(' note');
+    await expect(prompt).toHaveValue('temporary note');
     await expect(page.getByText('Edit this')).toBeVisible();
     await page.locator('#hero-heading').click();
     await prompt.fill('Make this heading slightly smaller');
-    await prompt.press('Enter');
+    await page.locator('[data-editui="prompt-add"]').click();
     await expect(page.locator('[data-editui="tray"] h2')).toHaveText('EditUI — 1 edit');
     await expect(page.locator('[data-editui="review"]')).toHaveCount(0);
     await expect(page).toHaveURL(fixtureServer.url);
@@ -215,7 +244,7 @@ test('collects a batch and copies a prompt', async () => {
     const multi = page.locator('[data-editui="prompt-input"]');
     await expect(page.getByText('2 elements selected')).toBeVisible();
     await multi.fill('Make these equal height');
-    await multi.press('Enter');
+    await page.locator('[data-editui="prompt-add"]').click();
 
     await page.locator('[data-editui="marker"]').first().click({ force: true });
     await expect(page.locator('[data-editui="note-input"]')).toHaveValue('Make this heading slightly smaller');
@@ -243,10 +272,14 @@ test('collects a batch and copies a prompt', async () => {
     await expect(page.getByText('Make this heading slightly smaller')).toBeVisible();
     await page.locator('[data-editui="undo"]').click();
     await expect(page.locator('[data-editui="tray"] h2')).toHaveText('EditUI — 2 edits');
+    await expect.poll(() => savedCounts(context, fixtureServer.url)).toEqual({ edits: 2, sent: 0 });
 
+    const writes = await watchWrites(context);
     await page.locator('[data-editui="copy-all"]').click();
     await expect(page.locator('[data-editui="tray"] h2')).toHaveText('EditUI — 2 edits');
-    await expect.poll(() => extensionStorage(context)).toContain('Make this heading slightly smaller');
+    await expect.poll(() => savedCounts(context, fixtureServer.url)).toEqual({ edits: 0, sent: 1 });
+    // Two writes would let a reload land between them and lose the notes.
+    expect(await writes()).toEqual([[`edits:${fixtureServer.url}`, `sent:${fixtureServer.url}`]]);
 
     await page.reload();
     await expect(async () => {

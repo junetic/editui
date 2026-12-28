@@ -3,15 +3,16 @@ import { copyText } from '../../lib/clipboard';
 import { boundsOf, captureElement } from '../../lib/context';
 import { fingerprintFor, rematchEdit } from '../../lib/fingerprint';
 import { popoverPosition, unionBounds } from '../../lib/geometry';
-import { elementAtPoint, elementLabel, isEditUiEvent } from '../../lib/hit-test';
+import { elementAtPoint, elementLabel, hoveredElement, isEditUiEvent } from '../../lib/hit-test';
 import { rememberBatch, reopenEdit, withoutNote } from '../../lib/history';
 import { pageStorageKey, sentStorageKey } from '../../lib/page';
 import { formatPrompt } from '../../lib/prompt';
-import { loadEdits, loadSent, saveEdits, saveSent } from '../../lib/storage';
+import { loadEdits, loadSent, savePage } from '../../lib/storage';
 import { onToggle } from '../../lib/toggle';
 import type { Bounds, Edit, PageContext, SentBatch, ViewportContext } from '../../lib/types';
 
 const UNDO_MS = 6000;
+const COPIED_TOAST_MS = 1600;
 const POPOVER_WIDTH = 300;
 const POPOVER_HEIGHT = 180;
 
@@ -65,6 +66,7 @@ export interface EditSession {
   copyAll: () => void;
   undoSend: () => void;
   copyPrompt: () => Promise<void>;
+  justCopied: boolean;
   copyEdit: (id: string) => Promise<void>;
   copyNote: (batchId: string, editId: string) => Promise<void>;
   copyBatch: (batchId: string) => void;
@@ -82,6 +84,7 @@ export function useEditSession(): EditSession {
   const [hover, setHover] = useState<HoverView | null>(null);
   const [selection, setSelection] = useState<Element[]>([]);
   const [promptOpen, setPromptOpen] = useState(false);
+  const [justCopied, setJustCopied] = useState(false);
   const [promptEpoch, setPromptEpoch] = useState(0);
   const [draft, setDraft] = useState('');
   const [activeEditId, setActiveEditId] = useState<string | null>(null);
@@ -100,9 +103,11 @@ export function useEditSession(): EditSession {
 
   const live = useRef(new Map<string, Element[]>());
   const saveKey = useRef<string | null>(null);
+  const lastSaved = useRef({ edits, history });
   const historyKey = useRef<string | null>(null);
   const queue = useRef(Promise.resolve());
   const undoTimer = useRef(0);
+  const toastTimer = useRef(0);
   const editingRef = useRef(editing);
   const promptOpenRef = useRef(promptOpen);
   const reselectRef = useRef(reselectEditId);
@@ -138,12 +143,13 @@ export function useEditSession(): EditSession {
   };
 
   actions.current.pointerMove = (event) => {
-    if (!editingRef.current || promptOpenRef.current || isEditUiEvent(event)) {
+    if (!editingRef.current || isEditUiEvent(event)) {
       setHover(null);
       return;
     }
     const target = elementAtPoint(event.clientX, event.clientY);
-    if (!target) {
+    const open = promptOpenRef.current ? selectionRef.current : [];
+    if (!target || (open.length === 1 && open[0] === target)) {
       setHover(null);
       return;
     }
@@ -164,11 +170,13 @@ export function useEditSession(): EditSession {
       if (open.length === 1 && open[0] === target) return;
       selectionRef.current = [target];
       setSelection([target]);
-      setActiveEditId(null);
-      setDraft('');
-      setReselectEditId(null);
-      setPromptOpen(true);
-      setPromptEpoch((epoch) => epoch + 1);
+      // A new note keeps its text and focus. A saved note's text belongs to its own element.
+      if (activeRef.current) {
+        setActiveEditId(null);
+        setDraft('');
+        setReselectEditId(null);
+        setPromptEpoch((epoch) => epoch + 1);
+      }
       setHover(null);
       return;
     }
@@ -249,9 +257,30 @@ export function useEditSession(): EditSession {
     live.current.set(editId, elements);
   }
 
-  useEffect(() => onToggle(() => setEditing((current) => !current)), []);
+  useEffect(
+    () =>
+      onToggle((pick) => {
+        if (editingRef.current) {
+          setEditing(false);
+          return;
+        }
+        setEditing(true);
+        const target = pick ? hoveredElement() : null;
+        if (!target) return;
+        selectionRef.current = [target];
+        setSelection([target]);
+        setPromptOpen(true);
+      }),
+    [],
+  );
 
-  useEffect(() => () => window.clearTimeout(undoTimer.current), []);
+  useEffect(
+    () => () => {
+      window.clearTimeout(undoTimer.current);
+      window.clearTimeout(toastTimer.current);
+    },
+    [],
+  );
 
   useEffect(() => {
     if (editing) return;
@@ -309,21 +338,16 @@ export function useEditSession(): EditSession {
   }, [pageKey]);
 
   useEffect(() => {
-    const key = saveKey.current;
-    if (!key) return;
-    const snapshot = edits;
+    const items: Parameters<typeof savePage>[0] = {};
+    if (saveKey.current && lastSaved.current.edits !== edits) items[saveKey.current] = edits;
+    if (historyKey.current && lastSaved.current.history !== history) items[historyKey.current] = history;
+    lastSaved.current = { edits, history };
+    if (!Object.keys(items).length) return;
     queue.current = queue.current
-      .then(() => saveEdits(key, snapshot))
+      .then(() => savePage(items))
       .then(() => setSaveError(false))
       .catch(() => setSaveError(true));
-  }, [edits]);
-
-  useEffect(() => {
-    const key = historyKey.current;
-    if (!key) return;
-    const snapshot = history;
-    queue.current = queue.current.then(() => saveSent(key, snapshot)).catch(() => setSaveError(true));
-  }, [history]);
+  }, [edits, history]);
 
   useEffect(() => {
     void browser.runtime.sendMessage({ type: 'edit-state', editing, count: edits.length }).catch(() => undefined);
@@ -448,6 +472,41 @@ export function useEditSession(): EditSession {
     setActiveEditId(selectedId);
   }
 
+  function draftEdit(id: string): Edit | null {
+    const instruction = draftRef.current.trim();
+    const nodes = selectionRef.current.filter((element) => element.isConnected);
+    if (!instruction || !nodes.length) return null;
+    const elements = nodes.map(captureElement);
+    return {
+      id,
+      instruction,
+      createdAt: Date.now(),
+      page: currentPage(),
+      viewport: currentViewport(),
+      elements,
+      fingerprints: elements.map(fingerprintFor),
+      matchState: 'matched',
+    };
+  }
+
+  /** Copies the open note, files it under copied notes, and closes Edit Mode. */
+  async function copyPrompt() {
+    const edit = draftEdit(activeRef.current ?? `edit_${crypto.randomUUID()}`);
+    if (!edit) throw new Error('Nothing to copy');
+    const { page, viewport } = edit;
+    const prompt = formatPrompt([edit], page, viewport);
+    await copyText(prompt);
+    const batch: SentBatch = { id: `sent_${crypto.randomUUID()}`, sentAt: Date.now(), page, viewport, edits: [edit], prompt };
+    setHistory((prev) => rememberBatch(prev, batch));
+    setEdits((prev) => (prev.some((item) => item.id === edit.id) ? prev.filter((item) => item.id !== edit.id) : prev));
+    live.current.delete(edit.id);
+    setCleared(null);
+    setEditing(false);
+    setJustCopied(true);
+    window.clearTimeout(toastTimer.current);
+    toastTimer.current = window.setTimeout(() => setJustCopied(false), COPIED_TOAST_MS);
+  }
+
   function forgetNote(batchId: string, editId: string) {
     setHistory((prev) => withoutNote(prev, batchId, editId));
     setUndoBatch((current) => {
@@ -481,7 +540,7 @@ export function useEditSession(): EditSession {
 
   return {
     editing,
-    hover: editing && !promptOpen ? hover : null,
+    hover: editing ? hover : null,
     selection: selectionBounds,
     selectedBounds,
     markers: editing ? markers : [],
@@ -553,24 +612,8 @@ export function useEditSession(): EditSession {
         return [...restored.filter((edit) => !ids.has(edit.id)), ...current];
       });
     },
-    copyPrompt: () => {
-      const instruction = draftRef.current.trim();
-      const nodes = selectionRef.current.filter((element) => element.isConnected);
-      if (!instruction || !nodes.length) return Promise.reject(new Error('Nothing to copy'));
-      const page = currentPage();
-      const viewport = currentViewport();
-      const edit: Edit = {
-        id: activeRef.current ?? 'draft',
-        instruction,
-        createdAt: Date.now(),
-        page,
-        viewport,
-        elements: nodes.map(captureElement),
-        fingerprints: [],
-        matchState: 'matched',
-      };
-      return copyText(formatPrompt([edit], page, viewport));
-    },
+    copyPrompt,
+    justCopied,
     copyEdit: (id) => {
       const [edit] = withLiveBounds(
         editsRef.current.filter((item) => item.id === id),

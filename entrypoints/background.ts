@@ -6,13 +6,13 @@ export default defineBackground(() => {
     void browser.action.setTitle({ title: `Toggle EditUI (${shortcut})` });
   });
   browser.action.onClicked.addListener((tab) => {
-    void toggleTab(tab.id);
+    void toggleTab(tab.id, false);
   });
 
   browser.commands.onCommand.addListener((command) => {
     if (command !== 'toggle-edit-mode') return;
     void browser.tabs.query({ active: true, lastFocusedWindow: true }).then((tabs) => {
-      void toggleTab(tabs[0]?.id);
+      void toggleTab(tabs[0]?.id, true);
     });
   });
 
@@ -28,10 +28,10 @@ export default defineBackground(() => {
   });
 });
 
-async function toggleTab(tabId: number | undefined): Promise<void> {
+async function toggleTab(tabId: number | undefined, pick: boolean): Promise<void> {
   if (tabId == null) return;
   try {
-    await browser.tabs.sendMessage(tabId, { type: 'toggle-edit-mode' } satisfies ToggleMessage);
+    await browser.tabs.sendMessage(tabId, { type: 'toggle-edit-mode', pick } satisfies ToggleMessage);
   } catch {
     // Restricted pages never receive the content script.
   }

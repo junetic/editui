@@ -29,7 +29,8 @@ Run `pnpm build:firefox` and load `output/firefox-mv3/manifest.json` as a tempor
 Test on a normal web page (not a browser-internal or otherwise restricted page), granting site access if prompted:
 
 - Toggle Edit Mode with the toolbar icon, then verify the keyboard shortcut toggles it once per press.
-- Click an element, write a note, and add it to the batch.
+- Hover an element, press the shortcut, type a note, and press Enter. Verify the prompt is on the clipboard and Edit Mode is off.
+- Click an element, write a note, and click **Add** to add it to the batch.
 - Add another note, open Review, and check both notes and their element context.
 - Click **Copy all**, paste into a text editor, and verify the notes and page context are present. Check this on both HTTP/localhost and HTTPS pages.
 - Reload the page and verify the saved notes are restored when you reopen Edit Mode.
